@@ -48,6 +48,19 @@ function ConfBlock({ title, text }: { title: string; text: string }) {
 // beside it, so an admin who needs 45 days is not told to pick 30 or 60.
 const AUDIT_PRESETS = ['0', '30', '60', '180', '365'];
 
+function oidcCallbackURL(base: string) {
+  try {
+    const url = new URL(base);
+    if (url.protocol === 'https:' && url.pathname === '/' && !url.username && !url.password &&
+      !base.includes('?') && !base.includes('#')) {
+      return url.origin + '/api/oauth/oidc/callback';
+    }
+  } catch {
+    // An incomplete base URL has no callback to display yet.
+  }
+  return '';
+}
+
 export function AdminSettingsModal({ onClose }: { onClose: () => void }) {
   useExclusiveModal(onClose);
   const [s, setS] = useState<Record<string, string>>({});
@@ -82,6 +95,11 @@ export function AdminSettingsModal({ onClose }: { onClose: () => void }) {
   const [tunnelToken, setTunnelToken] = useState('');
   const [tunnelBusy, setTunnelBusy] = useState(false);
   const [oidc, setOidc] = useState({ name: '', issuer: '', clientId: '', clientSecret: '', linkByEmail: false });
+  const [oidcEdited, setOidcEdited] = useState(false);
+  const editOidc = (patch: Partial<typeof oidc>) => {
+    setOidc((current) => ({ ...current, ...patch }));
+    setOidcEdited(true);
+  };
   const [oidcSecretSet, setOidcSecretSet] = useState(false);
   const [oauthSet, setOauthSet] = useState({ google: false, ms: false });
   const [mail, setMail] = useState({ provider: '', address: '' });
@@ -254,7 +272,7 @@ export function AdminSettingsModal({ onClose }: { onClose: () => void }) {
         msClientId: s.msClientId,
         msClientSecret: s.msClientSecret,
         msTenant: s.msTenant,
-        oidc,
+        ...(oidcEdited ? { oidc } : {}),
       });
       toast(t('Settings saved'));
       onClose();
@@ -409,21 +427,21 @@ ingress:
 
                     <h3>{t('OpenID Connect')}</h3>
                     <div className="pa-card">
-                      <label>{t('Provider name')}</label>
-                      <input className="prop-input" value={oidc.name} onChange={(e) => setOidc({ ...oidc, name: e.target.value })} />
-                      <label>{t('Issuer URL')}</label>
-                      <input className="prop-input" type="url" value={oidc.issuer} onChange={(e) => setOidc({ ...oidc, issuer: e.target.value, linkByEmail: false })} />
-                      <label>{t('Client ID')}</label>
-                      <input className="prop-input" value={oidc.clientId} onChange={(e) => setOidc({ ...oidc, clientId: e.target.value, linkByEmail: false })} />
-                      <label>{t('Client secret')}</label>
-                      <input className="prop-input" type="password" autoComplete="new-password"
+                      <label htmlFor="oidc-name">{t('Provider name')}</label>
+                      <input id="oidc-name" className="prop-input" value={oidc.name} onChange={(e) => editOidc({ name: e.target.value })} />
+                      <label htmlFor="oidc-issuer">{t('Issuer URL')}</label>
+                      <input id="oidc-issuer" className="prop-input" type="url" value={oidc.issuer} onChange={(e) => editOidc({ issuer: e.target.value, linkByEmail: false })} />
+                      <label htmlFor="oidc-client-id">{t('Client ID')}</label>
+                      <input id="oidc-client-id" className="prop-input" value={oidc.clientId} onChange={(e) => editOidc({ clientId: e.target.value, linkByEmail: false })} />
+                      <label htmlFor="oidc-secret">{t('Client secret')}</label>
+                      <input id="oidc-secret" className="prop-input" type="password" autoComplete="new-password"
                         placeholder={oidcSecretSet ? t('•••••• (stored)') : ''}
-                        value={oidc.clientSecret} onChange={(e) => setOidc({ ...oidc, clientSecret: e.target.value })} />
-                      <label>{t('Callback URL')}</label>
-                      <input className="prop-input" readOnly value={(s.publicBaseUrl || window.location.origin).replace(/\/+$/, '') + '/api/oauth/oidc/callback'} onFocus={(e) => e.currentTarget.select()} />
+                        value={oidc.clientSecret} onChange={(e) => editOidc({ clientSecret: e.target.value })} />
+                      <label htmlFor="oidc-callback">{t('Callback URL')}</label>
+                      <input id="oidc-callback" className="prop-input" readOnly value={oidcCallbackURL(s.publicBaseUrl)} onFocus={(e) => e.currentTarget.select()} />
                       <p className="dialog-hint settings-hint">{t('Set a public HTTPS base URL on the General tab before using OpenID Connect.')}</p>
                       <label className="settings-check">
-                        <input type="checkbox" checked={oidc.linkByEmail} onChange={(e) => setOidc({ ...oidc, linkByEmail: e.target.checked })} />
+                        <input type="checkbox" checked={oidc.linkByEmail} onChange={(e) => editOidc({ linkByEmail: e.target.checked })} />
                         {t('Link existing accounts by verified email')}
                       </label>
                       <p className="dialog-hint settings-hint">{t('Enable email linking only for a provider you trust to verify addresses.')}</p>

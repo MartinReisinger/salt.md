@@ -51,10 +51,16 @@ func oidcHTTPSURL(u *url.URL) bool {
 
 func oidcPublicOrigin(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || !oidcHTTPSURL(u) || u.RawQuery != "" || u.ForceQuery || strings.Trim(u.Path, "/") != "" {
+	if err != nil || !oidcHTTPSURL(u) || u.RawQuery != "" || u.ForceQuery || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host
+	authority := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" && port != "443" {
+		authority = net.JoinHostPort(authority, port)
+	} else if strings.Contains(authority, ":") {
+		authority = "[" + authority + "]"
+	}
+	return "https://" + authority
 }
 
 func (s *Server) saveOIDCSettings(cfg oidcSettings) error {
@@ -169,18 +175,18 @@ func oidcReturnPath(next string) string {
 }
 
 func (s *Server) startOIDC(w http.ResponseWriter, r *http.Request) {
-	if !s.loginRate.allow(s.clientIP(r)) {
-		httpError(w, http.StatusTooManyRequests, "too many login attempts, please wait")
-		return
-	}
 	cfg := s.oidcSettings()
 	base := oidcPublicOrigin(s.setting("public_base_url", ""))
 	if !cfg.enabled() || base == "" {
 		loginErrorRedirect(w, r, "oauth_not_configured", "This sign-in method is not configured.")
 		return
 	}
+	if !s.oidcRate.allow(s.clientIP(r)) {
+		httpError(w, http.StatusTooManyRequests, "too many login attempts, please wait")
+		return
+	}
 	next := oidcReturnPath(r.URL.Query().Get("next"))
-	if base != "https://"+r.Host || !isHTTPS(r) {
+	if base != oidcPublicOrigin("https://"+r.Host) || !isHTTPS(r) {
 		query := url.Values{}
 		query.Set("next", next)
 		http.Redirect(w, r, base+oidcRoute+"start?"+query.Encode(), http.StatusFound)
@@ -254,7 +260,9 @@ func (s *Server) finishOIDC(w http.ResponseWriter, r *http.Request) {
 	}
 	flow, ok := s.consumeOIDCFlow(state, cookie.Value)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: oidcRoute + "callback", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	if !ok || flow.settings != s.oidcSettings() || !isHTTPS(r) || "https://"+r.Host+oidcRoute+"callback" != flow.config.RedirectURL {
+	base := oidcPublicOrigin(s.setting("public_base_url", ""))
+	if !ok || flow.settings != s.oidcSettings() || !isHTTPS(r) ||
+		base != oidcPublicOrigin("https://"+r.Host) || base+oidcRoute+"callback" != flow.config.RedirectURL {
 		loginErrorRedirect(w, r, "oauth_bad_state", "Sign-in could not be verified. Please try again.")
 		return
 	}
@@ -283,7 +291,7 @@ func (s *Server) finishOIDC(w http.ResponseWriter, r *http.Request) {
 		Name            string `json:"name"`
 	}
 	if err != nil || id.Subject == "" || id.Nonce != flow.nonce || id.Claims(&claims) != nil ||
-		((len(id.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != flow.config.ClientID) {
+		len(id.Audience) != 1 || (claims.AuthorizedParty != "" && claims.AuthorizedParty != flow.config.ClientID) {
 		loginErrorRedirect(w, r, "oauth_failed", "Sign-in failed.")
 		return
 	}

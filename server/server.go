@@ -56,6 +56,7 @@ type Server struct {
 	oidcMu    sync.Mutex
 	oidcFlows map[string]oidcFlow
 	oidcHTTP  *http.Client
+	oidcRate  *rateLimiter
 }
 
 // Close stops background maintenance and releases the database. Call on
@@ -123,6 +124,7 @@ func New(dataDir string, dist fs.FS) (*Server, error) {
 		loginSem:  make(chan struct{}, 4),
 		oidcFlows: make(map[string]oidcFlow),
 		oidcHTTP:  newOIDCHTTPClient(),
+		oidcRate:  newRateLimiter(30, 10),
 		events:    newEventHub(),
 		collab:    newCollabHub(),
 		mcpRate:   newRateLimiter(240, 60), // 240 writes/min per token, burst 60

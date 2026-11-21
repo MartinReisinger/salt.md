@@ -89,7 +89,7 @@ func TestOIDCSignIn(t *testing.T) {
 	t.Cleanup(idp.Close)
 	issuer = idp.URL + issuerPath
 	s.oidcHTTP = idp.Client()
-	s.setSetting("public_base_url", oidcTestBase)
+	s.setSetting("public_base_url", "https://SALT.EXAMPLE.TEST:443/")
 	cfg := oidcSettings{Name: "OIDC Test", Issuer: issuer, ClientID: "salt-client", Secret: "test-secret", LinkByEmail: true}
 	if err := s.saveOIDCSettings(cfg); err != nil {
 		t.Fatal(err)
@@ -97,6 +97,7 @@ func TestOIDCSignIn(t *testing.T) {
 
 	get := func(path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, oidcTestBase+path, nil)
+		req.Host = "SaLt.Example.Test:443"
 		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", len(cookies)+1)
 		for _, cookie := range cookies {
 			req.AddCookie(cookie)
@@ -179,14 +180,70 @@ func TestOIDCSignIn(t *testing.T) {
 	} {
 		override = func(claims map[string]any) { claims[test.field] = test.value }
 		// Each callback gets a new per-IP allowance.
-		s.loginRate = newRateLimiter(30, 10)
+		s.oidcRate = newRateLimiter(30, 10)
 		rec, _, _ := login("admin-subject", "admin@example.com", true)
 		assertError(rec, "oauth_failed")
 	}
+	override = func(claims map[string]any) {
+		claims["aud"] = []string{"salt-client", "untrusted-client"}
+		claims["azp"] = "salt-client"
+	}
+	additionalAudience, _, _ := login("admin-subject", "admin@example.com", true)
+	assertError(additionalAudience, "oauth_failed")
+
 	override = nil
 	corruptSignature = true
 	rec, _, _ := login("admin-subject", "admin@example.com", true)
 	assertError(rec, "oauth_failed")
+
+	corruptSignature = false
+	if err := RebindOIDCIdentity(s.dataDir, issuer, "admin@example.com", "new-subject"); err == nil {
+		t.Fatal("rebound the admin to another user's subject")
+	}
+	if err := RebindOIDCIdentity(s.dataDir, issuer, "admin@example.com", "replacement-subject"); err != nil {
+		t.Fatal(err)
+	}
+	var sessions int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sessions WHERE user_id = ?`, adminID).Scan(&sessions); err != nil || sessions != 0 {
+		t.Fatalf("expected no sessions after rebind, got %d: %v", sessions, err)
+	}
+	replaced, _, _ := login("admin-subject", "admin@example.com", true)
+	assertError(replaced, "oidc_account_unavailable")
+	migrated, _, _ := login("replacement-subject", "", false)
+	if !hasSession(migrated) {
+		t.Fatalf("replacement subject could not sign in: %s", migrated.Header().Get("Location"))
+	}
+}
+
+func TestOIDCStartsDoNotSpendPasswordBudget(t *testing.T) {
+	s := testServer(t)
+	start := func() int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "https://alternate.example.test"+oidcRoute+"start", nil)
+		req.RemoteAddr = "192.0.2.2:1234"
+		s.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for range 12 {
+		if got := start(); got != http.StatusFound {
+			t.Fatalf("unconfigured OIDC returned %d, want a settings redirect", got)
+		}
+	}
+	s.setSetting("public_base_url", oidcTestBase)
+	if err := s.saveOIDCSettings(oidcSettings{Name: "Provider", Issuer: "https://id.example.test", ClientID: "client", Secret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		if got := start(); got != http.StatusFound {
+			t.Fatalf("configured OIDC returned %d before using its budget", got)
+		}
+	}
+	if got := start(); got != http.StatusTooManyRequests {
+		t.Fatalf("configured OIDC returned %d after using its budget", got)
+	}
+	if !s.loginRate.allow("192.0.2.2") {
+		t.Fatal("OIDC starts used the password budget")
+	}
 }
 
 func TestOIDCSettingsHideSecretAndRequireNewCredentialsOnIssuerChange(t *testing.T) {

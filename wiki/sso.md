@@ -29,13 +29,24 @@ endpoints over HTTPS. To permit an internal provider with valid TLS, set
 and restart Salt.md. To disable the provider, clear the issuer and client ID and
 save. Existing Salt.md accounts and their links stay in the database.
 
-## What it does, and what it does not
+A replacement client at the same issuer can give users new pairwise subjects.
+After confirming the new subject for an affected account at the identity provider,
+back up Salt.md, stop the server, and rebind that account using the same data directory:
+
+```sh
+salt oidc-rebind https://id.example.com user@example.com new-subject
+```
+
+This changes the existing binding and ends the account's Salt.md sessions.
+Start Salt.md again and sign in with the replacement client.
+
+## How sign-in with Google and Microsoft works
 
 Single sign-on answers one question: **which email address is this person?**
 Everything else stays with salt.md.
 
 - **It does not decide who may have an account.** That is the registration
-  policy. See [Who gets an account](#who-gets-an-account) below.
+  policy. See [Who gets an account](#who-gets-an-account-with-google-or-microsoft) below.
 - **It does not sync groups, roles or workspaces.** An account that arrives this
   way is an ordinary member with its own personal space. Nobody becomes an admin
   through SSO, and no directory group becomes a workspace.
@@ -157,8 +168,8 @@ tenant as well; see the next section.
 With **Tenant (optional)** left empty, salt.md talks to Microsoft's `common`
 endpoint, which accepts work, school and personal accounts from any
 organisation. Who then gets an account here is still the registration policy's
-decision ([Who gets an account](#who-gets-an-account)), but anybody with a
-Microsoft account gets as far as asking.
+decision ([Who gets an account](#who-gets-an-account-with-google-or-microsoft)),
+but anybody with a Microsoft account gets as far as asking.
 
 Fill the field in when either of these is true:
 
@@ -249,7 +260,7 @@ and does not warn: the account the provider returns is signed in, and the
 browser now belongs to that account instead of the previous one. Quick if you
 keep two accounts, a surprise if you expected a question.
 
-## Who gets an account
+## Who gets an account with Google or Microsoft
 
 The address the provider returns (lower-cased) is the only key. salt.md looks
 for an account with that address, and takes it **only if the address is
@@ -441,7 +452,7 @@ sign-in begun on a LAN address, on an instance that has a public base URL, ends
 in the workspace instead of on the app's approval screen. Reach the instance
 under its public base URL and the hop never happens.
 
-## Turning it off
+## Turning off Google or Microsoft
 
 Clear the **Client ID** field for that provider and press **Save**. The button
 disappears from the sign-in screen at once: a provider counts as configured

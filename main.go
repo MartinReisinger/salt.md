@@ -62,6 +62,15 @@ func main() {
 		case "version":
 			fmt.Println(server.Version)
 			return
+		case "oidc-rebind":
+			if len(os.Args) != 5 {
+				log.Fatal("usage: salt oidc-rebind <issuer> <account-email> <new-subject>")
+			}
+			if err := server.RebindOIDCIdentity(dataDir, os.Args[2], os.Args[3], os.Args[4]); err != nil {
+				log.Fatalf("oidc-rebind: %v", err)
+			}
+			fmt.Println("OIDC identity updated")
+			return
 		case "fix-notion-rows":
 			// One-time: strip Notion's repeated "# title + Property: value"
 			// preamble from existing database-row bodies (run with the server
@@ -74,7 +83,7 @@ func main() {
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
-			fmt.Fprintln(os.Stderr, "usage: salt [backup [file] | restore <file> | version | fix-notion-rows]")
+			fmt.Fprintln(os.Stderr, "usage: salt [backup [file] | restore <file> | version | oidc-rebind <issuer> <account-email> <new-subject> | fix-notion-rows]")
 			os.Exit(2)
 		}
 	}
