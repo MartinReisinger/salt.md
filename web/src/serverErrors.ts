@@ -179,6 +179,14 @@ export function serverMessage(code: string, fallback: string, data?: ErrorData):
       return t('This Microsoft account belongs to a different organisation than the one this instance is set up for.');
     // Not a sign-in error but the settings dialog's, kept beside the others
     // about the same tenant.
+    case 'oidc_settings_invalid':
+      return t('Enter a name, an HTTPS issuer, a client ID and a client secret.');
+    case 'oidc_email_required':
+      return t('The provider must send a verified email address.');
+    case 'oidc_account_unavailable':
+      return t('This account cannot sign in with OpenID Connect. Sign in locally or contact an administrator.');
+    case 'oidc_signup_blocked':
+      return t('This instance does not allow you to create an account with OpenID Connect.');
     case 'oauth_tenant_invalid':
       return t(
         'The Microsoft tenant must be a directory (tenant) ID or a verified domain name, such as contoso.onmicrosoft.com.',

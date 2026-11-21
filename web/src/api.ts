@@ -119,7 +119,7 @@ export const api = {
     req<User>('/api/signup', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
   // No allowedDomains here: which sender domains an instance counts as its own
   // is nobody's business before they have signed in.
-  signupPolicy: () => req<{ mode: string; instanceName: string; oauthGoogle: boolean; oauthMicrosoft: boolean }>('/api/signup-policy'),
+  signupPolicy: () => req<{ mode: string; instanceName: string; oauthGoogle: boolean; oauthMicrosoft: boolean; oidcName: string }>('/api/signup-policy'),
 
   getSettings: () =>
     req<{
@@ -157,6 +157,7 @@ export const api = {
       msClientId: string;
       msSecretSet: boolean;
       msTenant: string;
+      oidc: { name: string; issuer: string; clientId: string; secretSet: boolean; linkByEmail: boolean };
       mailProvider: string;
       mailAddress: string;
       mailFrom: string;

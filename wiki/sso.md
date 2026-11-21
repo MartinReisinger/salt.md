@@ -1,16 +1,33 @@
 # Single sign-on
 
-salt.md can hand sign-in to **Google** or **Microsoft**. People then press a
-button on the sign-in screen instead of remembering another password, and you
-stop keeping a second set of credentials. This page is for whoever sets that up:
-the exact fields, the address to register with the provider, how an account is
-matched or created, how long a sign-in lasts, and every error the flow can
-produce.
+salt.md can hand sign-in to **Google**, **Microsoft**, or one configurable
+**OpenID Connect** provider per instance. People choose their provider on the
+sign-in screen and use its credentials to open their Salt.md account.
 
-Two providers, and only two. There is no generic OpenID Connect field, no SAML,
-and no way to point salt.md at a different identity provider. Setting it up is
-an instance admin's job and takes two values per provider, plus an optional
-third for Microsoft.
+## OpenID Connect (Pocket ID, Keycloak and other providers)
+
+1. In **Instance settings → General**, enter your instance's public HTTPS base URL.
+2. Create a confidential web client with your provider. Enable Authorization Code
+   with PKCE S256 and register the exact URL shown in **Access → OpenID Connect**
+   (for example, `https://notes.example.com/api/oauth/oidc/callback`).
+3. Enter a display name, the provider's HTTPS issuer URL, client ID and secret
+   in that section. Use the issuer value published in the discovery document.
+   Restrict login to the users or groups you want at the provider.
+4. Save and choose the new provider on the sign-in page.
+
+The first sign-in requires `email` and `email_verified: true` in the signed ID
+token. Enable **Link existing accounts by verified email** when the configured
+provider is trusted to verify email ownership. A matching, confirmed Salt.md
+account keeps its existing role and workspace memberships. Later logins use the
+issuer and subject recorded on the first sign-in. An existing binding cannot
+be reassigned by email. With linking disabled, existing unlinked users can
+continue using their local login. New users follow the instance signup policy.
+
+The server must be able to reach the provider's discovery, token, and signing-key
+endpoints over HTTPS. To permit an internal provider with valid TLS, set
+`SALT_OIDC_PRIVATE_HOSTS` to a comma-separated list of its specific hostnames
+and restart Salt.md. To disable the provider, clear the issuer and client ID and
+save. Existing Salt.md accounts and their links stay in the database.
 
 ## What it does, and what it does not
 

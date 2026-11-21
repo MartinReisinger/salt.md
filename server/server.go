@@ -52,6 +52,10 @@ type Server struct {
 	// in every real build; set only by tests, whose receiver lives on an address
 	// safeDial refuses by design (see webhooks.go).
 	webhookTransport http.RoundTripper
+
+	oidcMu    sync.Mutex
+	oidcFlows map[string]oidcFlow
+	oidcHTTP  *http.Client
 }
 
 // Close stops background maintenance and releases the database. Call on
@@ -117,6 +121,8 @@ func New(dataDir string, dist fs.FS) (*Server, error) {
 		mux:       http.NewServeMux(),
 		dataDir:   dataDir,
 		loginSem:  make(chan struct{}, 4),
+		oidcFlows: make(map[string]oidcFlow),
+		oidcHTTP:  newOIDCHTTPClient(),
 		events:    newEventHub(),
 		collab:    newCollabHub(),
 		mcpRate:   newRateLimiter(240, 60), // 240 writes/min per token, burst 60

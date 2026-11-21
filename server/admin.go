@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/smtp"
@@ -111,7 +112,17 @@ func (s *Server) maxUploadBytes() int64 {
 
 // appSettings is the admin-facing view. The SMTP password is never sent back —
 // only whether one is set.
+type publicOIDCSettings struct {
+	Name        string `json:"name"`
+	Issuer      string `json:"issuer"`
+	ClientID    string `json:"clientId"`
+	SecretSet   bool   `json:"secretSet"`
+	LinkByEmail bool   `json:"linkByEmail"`
+}
+
 type appSettings struct {
+	OIDC publicOIDCSettings `json:"oidc"`
+
 	InstanceName    string `json:"instanceName"`
 	SignupMode      string `json:"signupMode"`     // invite | open | domain
 	AllowedDomains  string `json:"allowedDomains"` // comma-separated, for domain mode
@@ -193,6 +204,8 @@ func (s *Server) loadSettings() appSettings {
 		AgentAddresses:           s.setting(settingAgentAddresses, ""),
 		AnthropicAddresses:       anthropicOutbound,
 	}
+	oidc := s.oidcSettings()
+	res.OIDC = publicOIDCSettings{oidc.Name, oidc.Issuer, oidc.ClientID, oidc.Secret != "", oidc.LinkByEmail}
 	res.MailProvider, res.MailAddress = s.mailProviderConfigured()
 	res.MailFrom = s.setting("mail_from_override", "")
 	return res
@@ -212,6 +225,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		OIDC *oidcSettings `json:"oidc"`
+
 		InstanceName             *string `json:"instanceName"`
 		SignupMode               *string `json:"signupMode"`
 		AllowedDomains           *string `json:"allowedDomains"`
@@ -267,6 +282,16 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		msTenant = v
+	}
+	if body.OIDC != nil {
+		if err := s.saveOIDCSettings(*body.OIDC); err != nil {
+			if errors.Is(err, errOIDCSettings) {
+				httpErrorCode(w, 400, "oidc_settings_invalid", "Enter a name, an HTTPS issuer, a client ID and a client secret.")
+			} else {
+				httpError(w, 500, "could not save OIDC settings")
+			}
+			return
+		}
 	}
 	if body.AgentAddresses != nil {
 		s.setSetting(settingAgentAddresses, strings.TrimSpace(*body.AgentAddresses))
@@ -794,11 +819,16 @@ func (s *Server) handleSelfSignup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSignupPolicy(w http.ResponseWriter, r *http.Request) {
 	mode := s.setting("signup_mode", "invite")
 	g, m := s.oauthEnabled()
+	var oidcName string
+	if cfg := s.oidcSettings(); cfg.enabled() && oidcPublicOrigin(s.setting("public_base_url", "")) != "" {
+		oidcName = cfg.Name
+	}
 	writeJSON(w, map[string]any{
 		"mode":           mode,
 		"instanceName":   s.setting("instance_name", ""),
 		"oauthGoogle":    g,
 		"oauthMicrosoft": m,
+		"oidcName":       oidcName,
 	})
 }
 

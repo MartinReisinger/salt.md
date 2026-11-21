@@ -199,6 +199,10 @@ func loginErrorRedirect(w http.ResponseWriter, r *http.Request, code, msg string
 
 func (s *Server) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 	pname := r.PathValue("provider")
+	if pname == "oidc" {
+		s.startOIDC(w, r)
+		return
+	}
 	prov, ok := s.oauthEndpoints(pname)
 	if !ok {
 		httpError(w, 404, "unknown provider")
@@ -259,6 +263,10 @@ func (s *Server) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	pname := r.PathValue("provider")
+	if pname == "oidc" {
+		s.finishOIDC(w, r)
+		return
+	}
 	prov, ok := s.oauthEndpoints(pname)
 	if !ok {
 		httpError(w, 404, "unknown provider")
@@ -441,25 +449,36 @@ func (s *Server) fetchUserinfo(uiURL, accessToken, fallbackName string) (email, 
 	return ui.Email, ui.Name
 }
 
-// oauthCreateUser applies the instance signup policy and provisions the
-// account with an unusable random password (login happens via OAuth).
-func (s *Server) oauthCreateUser(email, name string) (string, error) {
+func (s *Server) oauthSignupAllowed(email string) error {
 	switch s.setting("signup_mode", "invite") {
 	case "open":
 		// allowed
 	case "domain":
 		if !s.domainAllowsSelfSignup(email) {
-			return "", fmt.Errorf("this email address may not register here. Ask an admin for an invitation")
+			return fmt.Errorf("this email address may not register here. Ask an admin for an invitation")
 		}
 	default:
-		return "", fmt.Errorf("no account for %s: registration here is by invitation", email)
+		return fmt.Errorf("no account for %s: registration here is by invitation", email)
 	}
+	return nil
+}
+
+func oauthUserName(email, name string) string {
 	if name = strings.TrimSpace(name); name == "" {
 		name = strings.SplitN(email, "@", 2)[0]
 	}
 	if len([]rune(name)) > 80 {
 		name = string([]rune(name)[:80])
 	}
+	return name
+}
+
+// oauthCreateUser applies registration policy and provisions an OAuth account.
+func (s *Server) oauthCreateUser(email, name string) (string, error) {
+	if err := s.oauthSignupAllowed(email); err != nil {
+		return "", err
+	}
+	name = oauthUserName(email, name)
 	randPw := make([]byte, 32)
 	rand.Read(randPw)
 	uid := newID()

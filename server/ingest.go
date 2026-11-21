@@ -130,6 +130,16 @@ func blockedIP(ip net.IP) bool {
 // dialer runs again on EVERY redirect, this covers redirects to internal
 // targets as well.
 func safeDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialChecked(ctx, network, addr, func(host string, ip net.IP) error {
+		if blockedIP(ip) {
+			return fmt.Errorf("refusing to fetch from %s (%s): only public addresses are allowed, "+
+				"so an import cannot be used to reach this server's private network", host, ip)
+		}
+		return nil
+	})
+}
+
+func dialChecked(ctx context.Context, network, addr string, check func(string, net.IP) error) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -140,9 +150,8 @@ func safeDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	for _, ip := range ips {
-		if blockedIP(ip) {
-			return nil, fmt.Errorf("refusing to fetch from %s (%s): only public addresses are allowed, "+
-				"so an import cannot be used to reach this server's private network", host, ip)
+		if err := check(host, ip); err != nil {
+			return nil, err
 		}
 	}
 	var lastErr error
